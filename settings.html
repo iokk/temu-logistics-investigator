@@ -1,6 +1,15 @@
-<!doctype html><html lang="zh"><meta charset="utf-8"><title>物流查询权限</title>
-<style>body{width:290px;padding:12px;font:14px/1.65 system-ui;color:#193430}p{color:#97341b}label{display:block;padding:9px;background:#eef5f3;margin:5px 0}</style>
-<h3>物流商查询权限</h3><p>以下接口使用未加密的 HTTP，单号、轨迹及可能随请求发送的登录信息有被截获或篡改的风险。请仅在获授权且了解风险时开启。</p>
-<label><input type="checkbox" disabled> 君羽航 · 101.35.133.210</label>
-<label><input type="checkbox" disabled> FlytCloud · www.flytcloud.com</label>
-<small>取消勾选可撤销授权。</small><script src="settings.js"></script></html>
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>物流查询权限</title>
+<style>
+body{width:306px;margin:0;padding:18px;font:14px/1.65 system-ui;color:#102e48}
+a{color:#1954cd;text-decoration:none}h1{font-size:19px;margin:12px 0 0}
+p,small{color:#486074}label{display:block;padding:10px;background:#f1f6ff;margin:8px 0;border-radius:8px;overflow-wrap:anywhere}
+input{accent-color:#1954cd}footer{margin-top:15px;border-top:1px solid #dae4ed;padding-top:12px}
+</style>
+<a href="https://nowdn.com/" target="_blank" rel="noopener">白子跨境</a>
+<h1>物流查询权限</h1>
+<p id="notice">未授权前不会向物流商发送单号。</p>
+<div id="providers"></div>
+<small>取消勾选可撤销授权。请只查询获准处理的订单。</small>
+<footer><a href="https://nowdn.com/logistics/" target="_blank" rel="noopener">安装说明与 HTTPS 接入指南 ↗</a></footer>
+<script src="settings.js"></script></html>

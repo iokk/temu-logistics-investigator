@@ -1,4 +1,5 @@
 (() => {
+  const custom = chrome.runtime.getManifest().optional_host_permissions[0].startsWith("https://");
   const PACKAGE_REGEX = /\bXM\d{2}[A-Z]\d[A-Z]\d{6}\b/i;
   const PACKAGE_REGEX_GLOBAL = /\bXM\d{2}[A-Z]\d[A-Z]\d{6}\b/gi;
   const ORDER_REGEX = /\bPO-\d{3}-\d{17}\b/i;
@@ -43,7 +44,7 @@
 
   function isSearchableCode(value) {
     const normalized = upper(value);
-    return isOrderCode(normalized) || isPackageCode(normalized) || /^\d{5,}$/.test(normalized);
+    return /^[A-Z0-9_-]{5,100}$/.test(normalized);
   }
 
   function ensureStyle() {
@@ -571,18 +572,10 @@
   }
 
   function inferSourceFromText(text) {
-    const normalized = normalizeText(text);
-    if (!normalized) {
-      return { key: "flyt", label: "FlytCloud" };
-    }
-    if (
-      /(美国|美区|United States|\bUSA?\b|君羽航|新泽西|纽约|洛杉矶|加州|美国仓|美东|美西|USPS|UPS|FedEx)/i.test(
-        normalized
-      )
-    ) {
-      return { key: "us", label: "美国轨迹 / 君羽航" };
-    }
-    return { key: "flyt", label: "FlytCloud" };
+    const us = /君羽航/.test(text);
+    const flyt = /flyt|菲特/i.test(text);
+    const key = custom ? "custom" : us === flyt ? "unknown" : us ? "us" : "flyt";
+    return { key, label: getSourceLabel(key) };
   }
 
   function isAllOrdersPage() {
@@ -821,12 +814,15 @@
         continue;
       }
       const list = json.data?.page?.list || [];
-      if (list.length) {
+      const first = list.find(item => [item?.orderId, item?.packageNumber, item?.packageLabel,
+        item?.trackingNumber, item?.agentTrackNum, item?.forwardOrderId, item?.agentOrderId]
+        .some(code => upper(code) === normalizedQuery));
+      if (first) {
         return {
           ok: true,
           searchType,
           list,
-          first: list[0] || null,
+          first,
           raw: json
         };
       }
@@ -858,7 +854,9 @@
   }
 
   function parseTrackingHtml(html) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const doc = template.content;
     const container = doc.querySelector(".div_cont");
     if (!container) {
       return { error: "未找到查询结果。" };
@@ -1051,31 +1049,21 @@
   }
 
   function getSourceLabel(sourceKey) {
-    return sourceKey === "us" ? "美国轨迹 / 君羽航" : "FlytCloud";
+    if (custom) return "自定义 HTTPS 网关";
+    return sourceKey === "us" ? "君羽航" : sourceKey === "flyt" ? "FlytCloud" : "物流商未确认";
   }
 
   async function fetchBySource(code, sourceKey) {
-    return sourceKey === "us" ? fetchTrackingUs(code) : fetchFlyt(code);
-  }
-
-  async function queryLogistics(code, sourceHint) {
-    const primary = sourceHint?.key || "flyt";
-    const secondary = primary === "us" ? "flyt" : "us";
-
-    const firstResult = await fetchBySource(code, primary);
-    if (firstResult.ok && hasMeaningfulData(firstResult.data)) {
-      return { ok: true, data: firstResult.data, sourceKey: primary };
+    if (custom) {
+      try {
+        return await chrome.runtime.sendMessage({ type: "customQuery", code });
+      } catch {
+        return {ok: false, error: "自定义网关不可用，请重新加载扩展。"};
+      }
     }
-
-    const secondResult = await fetchBySource(code, secondary);
-    if (secondResult.ok && hasMeaningfulData(secondResult.data)) {
-      return { ok: true, data: secondResult.data, sourceKey: secondary };
-    }
-
-    const errorText = firstResult.ok
-      ? secondResult.error || "未命中查询结果。"
-      : firstResult.error || secondResult.error || "查询失败。";
-    return { ok: false, error: normalizeErrorMessage(errorText) };
+    if (sourceKey === "us") return fetchTrackingUs(code);
+    if (sourceKey === "flyt") return fetchFlyt(code);
+    return {ok: false, error: "未明确识别物流商，未发送单号。"};
   }
 
   function parseDateLike(value) {
@@ -1083,7 +1071,7 @@
     if (!text) {
       return null;
     }
-    const parsed = Date.parse(text.replace(/\./g, "-"));
+    const parsed = Date.parse(text);
     return Number.isNaN(parsed) ? null : new Date(parsed);
   }
 
@@ -1212,20 +1200,14 @@
     const countryTextMatch = text.match(/(美国|秘鲁|哥伦比亚|智利|墨西哥|巴西|厄瓜多尔|阿根廷)/i);
     const orderStatus =
       findSummaryValueFromText(text, ["订单状态", "状态"]) ||
-      (text.match(/(待打单（有货）|待打单|待发货|审核|备货|已发货|已签收|签收)/) || [])[0] ||
+      (text.match(/(待打单（有货）|待打单|待发货|审核|备货|已发货|未签收|已签收)/) || [])[0] ||
       "";
     const warehouse = findSummaryValueFromText(text, ["Warehouse", "仓库"]);
     const remainingShipTime = (text.match(/剩余发货[：:]\s*([^|]+)/i) || [])[1] || "";
     const allowPrintTime = (text.match(/允许打印面单[：:]\s*([^|]+)/i) || [])[1] || "";
     const channelName = (text.match(/(君羽航[^「\n]+|Flyt[^「\n]+|菲特[^「\n]+)/i) || [])[1] || "";
     const portalLabel = getSourceLabel(sourceHint.key);
-    const countrySite =
-      sourceHint.key === "us"
-        ? "美国 US"
-        : countryTextMatch
-          ? `${countryTextMatch[1]}`
-          : "非美国站点";
-
+    const countrySite = countryTextMatch?.[1] || "待确认";
     return {
       orderCode: upper(orderCode || record?.orderCode || ""),
       packageCode: upper(record?.packageCode || ""),
@@ -1255,7 +1237,7 @@
   }
 
   function buildContextFromApiItem(item, query) {
-    const sourceKey = /US|美国/i.test(`${item?.buyerCountry || ""}`) ? "us" : "flyt";
+    const sourceKey = inferSourceFromText(item?.agentProviderName || "").key;
     const sourceHint = { key: sourceKey, label: getSourceLabel(sourceKey) };
     return {
       orderCode: upper(item?.orderId || (isOrderCode(query) ? query : "")),
@@ -1264,7 +1246,7 @@
       sourceKey,
       sourceLabel: sourceHint.label,
       portalLabel: getSourceLabel(sourceKey),
-      countrySite: sourceKey === "us" ? "美国 US" : normalizeText(item?.buyerCountry || "非美国站点"),
+      countrySite: normalizeText(item?.buyerCountry || "待确认"),
       orderStatus: mapApiOrderState(item?.orderState),
       warehouse: normalizeText(item?.storageName || item?.storageId || ""),
       isY2: /\bY2\b|Y2预售|Y2订单/i.test(`${item?.agentProviderName || ""} ${item?.packageType || ""}`),
@@ -1358,6 +1340,9 @@
     return replacements.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), text);
   }
 
+  const uncertain = /未|待|失败|拒收|退回|撤销|无法|异常|取消|否认|疑似|\b(not|never|undelivered|failed|unsuccessful|pending|returned|expected|attempted|unable|to be|will be|couldn.t|wasn.t)\b/i;
+  const delivered = /已签收|已妥投|已送达|^签收$|^妥投$|\bdelivered\b|\bdelivery complete\b/i;
+
   function translateTrackStatus(status, location) {
     const rawStatus = normalizeText(status);
     const rawLocation = normalizeText(location);
@@ -1377,7 +1362,7 @@
       [/Arrived at the overseas warehouse in (.+)/i, "已到达$1海外仓"],
       [/Arrived at overseas warehouse/i, "已到达海外仓"],
       [/Out for Delivery/i, "尾程派送中"],
-      [/Delivered|Delivery complete/i, "包裹已妥投"],
+
       [/Shipping Label Created|Label Created/i, "尾程面单已创建"],
       [/Departed Shipping Partner Facility/i, "已离开合作承运商处理中心"],
       [/Arrived Shipping Partner Facility/i, "已到达合作承运商处理中心"],
@@ -1405,7 +1390,7 @@
       [/Processed through/gi, "已完成处理"],
       [/In transit|Transit/gi, "运输中"],
       [/Out for delivery/gi, "派送中"],
-      [/Delivery complete|Delivered/gi, "已妥投"],
+
       [/Label created/gi, "面单已创建"],
       [/Shipment information received/gi, "已收到物流信息"],
       [/Package received/gi, "包裹已揽收"],
@@ -1434,6 +1419,9 @@
     ];
 
     let textZh = rawStatus;
+    if (delivered.test(rawStatus) && !uncertain.test(rawStatus) && !/[一-龥]/.test(rawStatus)) {
+      textZh = "包裹已妥投";
+    }
     for (const [pattern, replacement] of exactRules) {
       if (pattern.test(rawStatus)) {
         textZh = rawStatus.replace(pattern, replacement);
@@ -1556,7 +1544,7 @@
 
   async function queryPortalBySource(sourceKey, keywords) {
     const attempts = [];
-    const sources = sourceKey === "us" ? ["us", "flyt"] : [sourceKey, "us"];
+    const sources = [custom ? "custom" : sourceKey];
     let bestMatch = null;
     for (const currentSource of sources) {
       for (const keyword of keywords) {
@@ -1599,10 +1587,9 @@
     const latestDays = daysSince(latestEvent?.date || "");
     const waitShipping = /待打单|待发货|审核|备货/.test(context.orderStatus);
     const y2WindowOpen = context.isY2 && /待打单（有货）|待打单|审核|备货/.test(context.orderStatus);
-    const deliveredByOrder = /签收|妥投|已完成|已送达|DELIVERED/i.test(context.orderStatus || "");
-    const deliveredByTrack = portalResult.ok
-      ? (portalResult.data.events || []).some((item) => /签收|妥投|已送达|delivered|delivery complete/i.test(`${item?.status || ""} ${item?.location || ""}`))
-      : false;
+    const blocked = uncertain.test(context.orderStatus || "") || uncertain.test(latestEvent?.status || "");
+    const deliveredByOrder = !blocked && delivered.test(context.orderStatus || "");
+    const deliveredByTrack = !blocked && delivered.test(latestEvent?.status || "");
     const latestTranslated = latestEvent ? translateTrackStatus(latestEvent.status, latestEvent.location) : null;
     const logisticsTitle = portalResult.ok
       ? latestEvent
@@ -1616,13 +1603,17 @@
         title: "已签收",
         status: deliveredByOrder ? context.orderStatus : "已妥投",
         stage: "尾程妥投",
-        reason: "订单状态或物流轨迹已显示签收/妥投，说明该单已经完成配送，不应再判为物流异常。",
-        nextAction: "无需继续催物流；如需复盘，仅保留该单为历史案例。",
+        reason: "订单状态或物流轨迹已显示签收/妥投，如收件人反馈未收到，请核对签收凭证。",
+        nextAction: "如有争议，联系承运商核验。",
         portalResult: logisticsTitle
       };
     }
 
     if (!portalResult.ok) {
+      if (custom || /已关闭|未明确识别/.test(portalResult.error)) {
+        return {level: "warn", title: "轨迹待核实", status: context.orderStatus || "未确认",
+          stage: "查询入口", reason: portalResult.error, nextAction: "核对物流商、授权或网关响应。", portalResult: logisticsTitle};
+      }
       if (/渠道\/仓库不一致/.test(portalResult.error)) {
         return {
           level: "danger",
@@ -1789,7 +1780,7 @@
     container.innerHTML = `
       <div class="lus-diagnosis-row">
         <div class="lus-diagnosis-key">诊断级别</div>
-        <div class="lus-diagnosis-val"><span class="lus-badge ${report.level}">${escapeHtml(report.title)}</span></div>
+        <div class="lus-diagnosis-val"><span class="lus-badge ${escapeHtml(report.level)}">${escapeHtml(report.title)}</span></div>
       </div>
       <div class="lus-diagnosis-row">
         <div class="lus-diagnosis-key">异常环节</div>
@@ -1988,9 +1979,9 @@
       apiItem = null;
     }
 
-    if (apiItem) {
-      const context = buildContextFromApiItem(apiItem, normalizedQuery);
-      const keywords = buildInvestigationKeywords(context);
+    if (apiItem || custom) {
+      const context = buildContextFromApiItem(apiItem || {}, normalizedQuery);
+      const keywords = custom ? [] : buildInvestigationKeywords(context);
       if (!keywords.some((item) => item.value === normalizedQuery)) {
         keywords.unshift({ label: getInputLabel(normalizedQuery), value: normalizedQuery });
       }
@@ -2006,7 +1997,7 @@
       if (!isAllOrdersPage()) {
         panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">后台搜索未成功，正在切换到“全部订单”页继续排查 ${escapeHtml(normalizedQuery)}...</div>`;
         panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">将改用页面主搜索链路，避免隐藏页搜索失效。</div>`;
-        panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">跳转后会自动继续，不需要你重新输入。</div>`;
+        panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">跳转后请核对输入并点击排查。</div>`;
         redirectToAllOrders(normalizedQuery);
         return;
       }
@@ -2020,44 +2011,9 @@
       if (!isAllOrdersPage() && isOrderLookup) {
         panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">后台未命中 ${escapeHtml(normalizedQuery)}，正在切换到“全部订单”页继续查找...</div>`;
         panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">将改用页面主搜索链路再次确认 PO 与 XM 对应关系。</div>`;
-        panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">跳转后会自动继续，不需要你重新输入。</div>`;
+        panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">跳转后请核对输入并点击排查。</div>`;
         redirectToAllOrders(normalizedQuery);
         return;
-      }
-      if (!isOrderLookup) {
-        const portalFallback = await queryLogistics(normalizedQuery, { key: "us" });
-        if (portalFallback.ok) {
-          const fallbackContext = {
-            orderCode: "待确认",
-            packageCode: normalizedQuery,
-            sourceKey: portalFallback.sourceKey,
-            portalLabel: getSourceLabel(portalFallback.sourceKey),
-            countrySite: portalFallback.sourceKey === "us" ? "美国 US" : "非美国站点",
-            isY2: false
-          };
-          const fallbackClassification = classifyInvestigation(fallbackContext, {
-            ok: true,
-            data: portalFallback.data,
-            sourceKey: portalFallback.sourceKey,
-            attempts: [{ label: "XM包裹号", value: normalizedQuery, result: portalFallback }]
-          });
-          renderInvestigation(panel, buildReport({
-            ...fallbackContext,
-            warehouse: "",
-            trackingNumber: "",
-            logisticsProviderCode: "",
-            agentProviderName: "",
-            allowPrintTime: "",
-            remainingShipTime: "",
-            orderTimestamps: {}
-          }, {
-            ok: true,
-            data: portalFallback.data,
-            sourceKey: portalFallback.sourceKey,
-            attempts: [{ label: "XM包裹号", value: normalizedQuery, result: portalFallback }]
-          }, fallbackClassification));
-          return;
-        }
       }
       renderInvestigation(panel, {
         level: "warn",
@@ -2085,7 +2041,7 @@
     if (!context.orderCode && isOrderLookup) {
       context.orderCode = normalizedQuery;
     }
-    const keywords = buildInvestigationKeywords(context);
+    const keywords = custom ? [] : buildInvestigationKeywords(context);
     if (!keywords.some((item) => item.value === normalizedQuery)) {
       keywords.unshift({ label: getInputLabel(normalizedQuery), value: normalizedQuery });
     }
@@ -2369,9 +2325,7 @@
       if (input) {
         input.value = pendingOrder;
       }
-      window.setTimeout(() => {
-        runLookup();
-      }, 600);
+      clearPendingOrder();
     }
 
     return bar;
