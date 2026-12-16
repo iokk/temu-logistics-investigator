@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Temu物流排查助手",
+  "version": "1.2.4",
+  "description": "支持PO、XM、尾程号和物流商单号互查，输出中文分组时间线与排查结论。",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.dianxiaomi.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Temu物流排查助手",
+    "default_popup": "settings.html"
+  },
+  "optional_host_permissions": [
+    "http://101.35.133.210/*",
+    "http://www.flytcloud.com/*"
+  ]
+}
