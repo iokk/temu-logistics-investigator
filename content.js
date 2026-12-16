@@ -26,6 +26,217 @@
   let pageIndex = new Map();
   let inlineRefreshTimer = null;
 
+  // Display only. All native selectors, API fields and classification inputs stay intact.
+  let english = !/^zh/i.test(chrome.i18n?.getUILanguage() || "zh");
+  function dual(zh, en = translate(zh)) {
+    if (zh === en) return escapeHtml(zh);
+    return '<span class="lus-zh">' + escapeHtml(zh) + '</span><span class="lus-en">' + escapeHtml(en) + '</span>';
+  }
+
+  function localizeInline(button) {
+    button.textContent = english ? "Track" : "查物流";
+    button.title = english ? "Track " + button.dataset.lusQuery : "查询 " + button.dataset.lusQuery + " 的物流情况";
+  }
+
+  function localize(root) {
+    root.lang = english ? "en" : "zh-CN";
+    const toggle = root.querySelector(".lus-language");
+    toggle.textContent = english ? "中文" : "English";
+    toggle.lang = english ? "zh-CN" : "en";
+    const input = root.querySelector("#lus-query-input");
+    if (input) {
+      input.placeholder = english ? "PO, XM or tracking number" : "输入 PO、XM 或尾程物流单号";
+      input.setAttribute("aria-label", input.placeholder);
+    }
+    const close = root.querySelector(".lus-close");
+    if (close) {
+      close.title = english ? "Close" : "关闭";
+      close.setAttribute("aria-label", close.title);
+    }
+  }
+
+  function bindLanguage(root) {
+    localize(root);
+    root.querySelector(".lus-language").onclick = () => {
+      english = !english;
+      document.querySelectorAll("#lus-panel,#lus-search-bar").forEach(localize);
+      document.querySelectorAll(".lus-inline-track-btn").forEach(localizeInline);
+    };
+  }
+
+  function translate(value) {
+    if (typeof value !== "string") return value;
+    if (Object.hasOwn(messages, value)) return messages[value];
+    if (value.startsWith("网关 HTTP ")) return value.replace("网关", "Gateway");
+    if (/^(真实物流订单号|真实物流号\/运单号|订单号|XM包裹号|PK包裹号|尾程物流单号)=/.test(value)) return value.split(" -> ").map(part => part.replace(/^([^=]+)=/, (_, label) => (Object.hasOwn(messages,label) ? messages[label] : label) + "=")).join(" → ");
+    const days = value.match(/(\d+) 天/);
+    if (value.startsWith("真实物流轨迹已存在，但最近") && days) return "No new scan for " + days[1] + " days.";
+    if (value.includes("Y2 长时效订单")) {
+      const remaining = value.split("当前剩余发货时长：")[1];
+      return "This Y2 order may still be within its extended dispatch window. Check the platform deadline." + (remaining ? " Dispatch time remaining: " + remaining.replace(/。$/, "") : "");
+    }
+    if (value.startsWith("继续关注允许打印面单时间（")) return "Check when labels can be printed (" + value.split("（")[1].split("）")[0] + ") and confirm the dispatch deadline before escalating.";
+    return value;
+  }
+
+  const messages = {
+    "订单号": "Order ID",
+    "包裹号": "Parcel ID",
+    "尾程承运物流单号": "Last-mile tracking number",
+    "物流商内部单号": "Carrier reference",
+    "当前状态": "Status",
+    "异常环节": "Stage",
+    "物流门户结果": "Carrier response",
+    "国家/站点": "Market",
+    "订单类型": "Order type",
+    "选择的查询入口": "Tracking service",
+    "使用的查询关键词": "Numbers checked",
+    "真实原因": "Assessment",
+    "下一步动作": "Next step",
+    "普通订单": "Standard",
+    "Y2长时效订单": "Y2 extended dispatch",
+    "未执行": "No requests",
+    "未选择": "None selected",
+    "待确认": "Unconfirmed",
+    "未确认": "Unconfirmed",
+    "物流商未确认": "Carrier unknown",
+    "自定义 HTTPS 网关": "Custom HTTPS gateway",
+    "君羽航": "Junyuhang",
+    "下单": "Order placed",
+    "付款": "Payment",
+    "审核": "Review",
+    "申请": "Tracking number requested",
+    "分拣": "Sorting",
+    "交仓": "Warehouse handoff",
+    "提交": "Submitted",
+    "头程提交": "First mile submitted",
+    "交运": "Dispatched",
+    "允许打印面单": "Label printing available",
+    "签收": "Delivery confirmed",
+    "待打单（有货）": "Awaiting label (in stock)",
+    "待打单（缺货）": "Awaiting label (out of stock)",
+    "待打单": "Awaiting label",
+    "备货": "Preparing stock",
+    "待处理": "Pending",
+    "待审核": "Awaiting review",
+    "运单号申请": "Tracking request",
+    "已交运": "Dispatched",
+    "已发货": "Shipped",
+    "发货成功": "Shipment confirmed",
+    "发货失败": "Dispatch failed",
+    "已退款": "Refunded",
+    "已搁置": "On hold",
+    "未签收": "Not delivered",
+    "已揽收": "Picked up",
+    "已签收": "Delivered",
+    "已妥投": "Delivered",
+    "尾程妥投": "Last-mile delivery",
+    "订单状态或物流轨迹已显示签收/妥投，如收件人反馈未收到，请核对签收凭证。": "The order or tracking record shows delivery. If the recipient disputes it, check proof of delivery.",
+    "如有争议，联系承运商核验。": "Ask the carrier to verify any disputed delivery.",
+    "轨迹待核实": "Tracking unverified",
+    "查询入口": "Tracking service",
+    "核对物流商、授权或网关响应。": "Check the carrier, permissions and gateway response.",
+    "配置问题": "Configuration issue",
+    "待修正配置": "Review settings",
+    "渠道配置": "Shipping settings",
+    "物流门户返回渠道/仓库不一致，属于配置问题。": "The carrier reports a warehouse or shipping service mismatch.",
+    "核对店小秘仓库、物流渠道与物流商后台配置是否一致。": "Compare warehouse and service settings in Dianxiaomi and the carrier portal.",
+    "面单生成问题": "Label unavailable",
+    "待生成面单": "Awaiting label",
+    "面单环节": "Shipping label",
+    "平台面单尚未生成，当前无法继续推进物流查询。": "Tracking cannot proceed until the platform generates the label.",
+    "回到平台确认面单生成状态，生成后重新发货并补查轨迹。": "Check the label on the platform. Retry dispatch and tracking once available.",
+    "运单申请问题": "Tracking request failed",
+    "待申请运单": "Tracking number needed",
+    "运单申请": "Tracking request",
+    "物流商返回申请运单号失败，当前未形成有效物流单。": "The carrier could not issue a tracking number.",
+    "到物流渠道或 ERP 重新申请运单号，并核对渠道权限和余额。": "Check permissions and balance, then request a number through the carrier or ERP.",
+    "登录态失效": "Session expired",
+    "待人工补查": "Manual check needed",
+    "物流门户查询": "Carrier portal",
+    "非公开物流门户需要已登录会话，当前浏览器登录态失效。": "Your carrier portal session has expired.",
+    "先登录对应物流门户，再重新执行本次排查。": "Sign in to the carrier portal and try again.",
+    "Y2时效内待交运": "Y2 awaiting dispatch",
+    "仓内发货": "Warehouse dispatch",
+    "继续观察剩余发货时效，暂不直接判为未交运或物流商异常。": "Check the remaining dispatch time before escalating.",
+    "继续观察发货窗口；只有超过平台时效仍无交运或轨迹时，再升级为异常排查。": "Escalate if the deadline passes without a handoff or scan.",
+    "仓内未交运": "Handoff unconfirmed",
+    "待发货": "Awaiting dispatch",
+    "店小秘订单仍停留在待打单/待发货阶段，物流门户也未命中有效轨迹，更接近尚未完成交运。": "Dianxiaomi shows pending dispatch or labeling and the carrier has no scans. Handoff may still be pending.",
+    "优先确认仓库是否已打包、是否已打印面单、是否已实际交给物流商。": "Confirm packing, label printing and physical handoff with the warehouse.",
+    "底账缺失或未交运": "Missing record or handoff",
+    "待核对底账": "Check shipment records",
+    "交运/回填": "Handoff and sync",
+    "未在物流门户命中有效记录，且当前不足以直接判定为物流商异常，应先排查底账、交运和历史记录。": "No carrier record was found. Verify dispatch and historical records before escalating.",
+    "核对平台发货、店小秘回填和物流商后台记录是否存在同一单据。": "Match the shipment across the marketplace, Dianxiaomi and carrier portal.",
+    "物流门户已命中但暂无有效轨迹，同时店小秘状态仍偏前置，优先判断为仓内未完成交运或刚交运未上网。": "The carrier has a record but no scans. Dianxiaomi suggests handoff or the first scan may be pending.",
+    "确认是否已实际交运，如已交运则催物流商尽快上网。": "Confirm handoff. If dispatched, ask the carrier for a scan.",
+    "回填或映射问题": "Possible sync issue",
+    "待核对回填": "Check tracking sync",
+    "回填映射": "Field mapping",
+    "物流门户已命中订单，但未返回有效轨迹，可能是字段回填、映射或刚交运未上网。": "A carrier record exists without scans. The first scan or field sync may be pending.",
+    "核对真实物流号、店小秘回填字段和物流渠道映射关系。": "Verify the tracking number, synced fields and carrier mapping in Dianxiaomi.",
+    "真正物流在途异常": "Possible transit exception",
+    "异常件": "Flagged parcel",
+    "物流在途": "In transit",
+    "真实物流轨迹已经存在，且最近一条轨迹出现异常、海关或问题件关键词。": "The latest scan mentions a possible exception or customs issue.",
+    "立即联系对应物流商核查异常节点，并同步评估是否需要补发或客服介入。": "Ask the carrier to verify the scan. Consider a replacement or customer support follow-up.",
+    "中转停滞": "Transfer delayed",
+    "联系物流商确认中转仓或交接异常，并核实后续扫描计划。": "Ask the carrier to check transfer and handoff records and confirm the next scan.",
+    "运输停滞": "Transit delayed",
+    "联系物流商确认运输停滞原因，并跟进新的转运或派送计划。": "Ask the carrier about the delay and the updated transfer or delivery schedule.",
+    "物流状态正常": "No issue detected",
+    "在途": "In transit",
+    "已在正确物流门户命中真实轨迹，当前未发现明显异常。": "No obvious issue was found in the available carrier scans.",
+    "继续观察后续轨迹更新，如超出时效再升级排查。": "Monitor updates and escalate if the shipment is overdue.",
+    "未找到订单": "Order not found",
+    "店小秘未定位到该订单/包裹号。": "No matching order or parcel in Dianxiaomi.",
+    "订单定位": "Order lookup",
+    "当前页面和隐藏查询页的原生搜索结果中，未找到该 PO 或 XM 对应记录。": "Neither this page nor the background search found a matching PO or XM.",
+    "请先确认输入值是否正确；若店小秘接口已无结果，再人工到全部订单页核对历史记录。": "Verify the number and check historical records in All Orders.",
+    "待人工复核": "Manual review needed",
+    "已命中物流门户，但暂无轨迹": "Carrier record found without scans",
+    "真实物流订单号": "Carrier ID",
+    "真实物流号/运单号": "Tracking number",
+    "XM包裹号": "XM parcel",
+    "PK包裹号": "PK parcel",
+    "尾程物流单号": "Last-mile number",
+    "未明确识别物流商，未发送单号。": "Carrier unclear. No number sent to a carrier.",
+    "物流商明文查询已关闭。点击扩展图标查看风险及权限设置。": "HTTP lookup disabled. Open the extension menu to review risks and permissions.",
+    "自定义网关不可用，请重新加载扩展。": "Gateway unavailable. Reload the extension.",
+    "请点击扩展图标授权自定义网关。": "Open the extension menu to allow the custom gateway.",
+    "网关必须返回 JSON。": "The gateway must return JSON.",
+    "网关 events 格式错误或超过 100 条。": "Invalid events array or more than 100 events.",
+    "自定义网关未返回轨迹。": "The gateway returned no events.",
+    "请核对网关轨迹的时间和文本格式。": "Check the timestamps and text fields in the gateway response.",
+    "网关请求超时。": "Gateway timed out.",
+    "无效的单号。": "Invalid number.",
+    "未命中查询结果。": "No results.",
+    "未找到查询结果。": "No results.",
+    "未获取到订单数据。": "No order data.",
+    "查询失败。": "Lookup failed.",
+    "查询失败，请稍后再试。": "Lookup failed. Try again later.",
+    "网络错误，请稍后重试。": "Network error. Try again later.",
+    "FlytCloud 未登录或会话失效，请先登录。": "Sign in to FlytCloud and try again.",
+    "未登录或会话已失效，请先登录 FlytCloud。": "Sign in to FlytCloud and try again.",
+    "正在识别站点与查询入口...": "Checking the market and carrier…",
+    "后台全部订单页加载超时（15秒），请稍后重试。": "All Orders timed out after 15 seconds. Try again later.",
+    "无法加载店小秘全部订单页，请稍后重试。": "Could not load All Orders. Try again later.",
+    "店小秘搜索框加载超时（12秒），请稍后重试。": "Search box timed out after 12 seconds. Try again later.",
+    "当前页面搜索超时（15秒），未找到对应订单结果。": "No match within 15 seconds.",
+    "未能调起店小秘原生搜索，请稍后重试。": "Dianxiaomi search unavailable. Try again later.",
+    "无法加载全部订单页。": "Could not load All Orders.",
+    "请输入正确的 PO、XM 或尾程物流单号。": "Enter a valid PO, XM or tracking number.",
+    "美国": "US",
+    "秘鲁": "Peru",
+    "哥伦比亚": "Colombia",
+    "智利": "Chile",
+    "墨西哥": "Mexico",
+    "巴西": "Brazil",
+    "厄瓜多尔": "Ecuador",
+    "阿根廷": "Argentina"
+  };
+
   function normalizeText(value) {
     return String(value || "").replace(/\s+/g, " ").trim();
   }
@@ -55,381 +266,56 @@
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-#${BAR_ID} {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 16px 18px;
-  margin: 10px 0 14px;
-  border: 1px solid #d2ddf0;
-  border-radius: 16px;
-  background: linear-gradient(180deg, #f8fbff, #edf4fb);
-  box-shadow: 0 10px 28px rgba(22, 104, 220, 0.08);
-}
-#${BAR_ID} .lus-intro {
-  min-width: 180px;
-  flex: 1 1 220px;
-}
-#${BAR_ID} .lus-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: #15417c;
-}
-#${BAR_ID} .lus-tip {
-  color: #617897;
-  line-height: 1.6;
-  margin-top: 4px;
-}
-#${BAR_ID} .lus-spacer {
-  flex: 1 1 auto;
-}
-#${BAR_ID} .lus-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  justify-content: flex-end;
-  flex: 1 1 360px;
-}
-#${BAR_ID} .lus-input {
-  width: 320px;
-  max-width: 100%;
-  border: 1px solid #c7d8ef;
-  border-radius: 12px;
-  padding: 10px 14px;
-  background: #fff;
-  outline: none;
-  font-size: 13px;
-}
-#${BAR_ID} .lus-input:focus {
-  border-color: #1677ff;
-  box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.12);
-}
-#${BAR_ID} .lus-btn {
-  border: 1px solid #1677ff;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #1677ff, #0f5fd0);
-  color: #fff;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-  padding: 10px 16px;
-  box-shadow: 0 8px 18px rgba(22, 119, 255, 0.18);
-}
-#${BAR_ID} .lus-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-  box-shadow: none;
-}
-#${BAR_ID} .lus-result {
-  width: 100%;
-  display: none;
-  padding: 12px 14px;
-  border: 1px solid #d6e2f2;
-  border-radius: 12px;
-  background: #fff;
-}
-#${BAR_ID} .lus-result.visible { display: block; }
-#${BAR_ID} .lus-result-line {
-  display: flex;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 4px 0;
-  border-bottom: 1px dashed #d9e4f2;
-}
-#${BAR_ID} .lus-result-line:last-child { border-bottom: none; }
-#${BAR_ID} .lus-result-key {
-  min-width: 92px;
-  color: #60758f;
-}
-#${BAR_ID} .lus-result-val {
-  flex: 1;
-  text-align: right;
-  word-break: break-word;
-  color: #18324d;
-}
-#${PANEL_ID} {
-  position: fixed;
-  right: 18px;
-  top: 78px;
-  width: 420px;
-  max-height: calc(100vh - 96px);
-  overflow: auto;
-  background: #f8fbff;
-  border: 1px solid #cfe0f5;
-  border-radius: 16px;
-  box-shadow: 0 18px 44px rgba(23, 71, 161, 0.18);
-  z-index: 2147483647;
-  color: #18324d;
-  font-size: 12px;
-}
-#${PANEL_ID}.lus-hidden { display: none; }
-#${PANEL_ID} .lus-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px 16px 12px;
-  background: linear-gradient(135deg, #1677ff, #0f5fd0);
-  color: #f4f9ff;
-}
-#${PANEL_ID} .lus-header-title {
-  font-size: 15px;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-header-subtitle {
-  margin-top: 4px;
-  line-height: 1.45;
-  opacity: 0.92;
-}
-#${PANEL_ID} .lus-close {
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-  cursor: pointer;
-  font-size: 16px;
-}
-#${PANEL_ID} .lus-body {
-  padding: 12px;
-  display: grid;
-  gap: 10px;
-}
-#${PANEL_ID} .lus-card {
-  border: 1px solid #d9e7f7;
-  border-radius: 14px;
-  background: #ffffff;
-  padding: 12px;
-}
-#${PANEL_ID} .lus-label {
-  color: #24508a;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-value {
-  margin-top: 4px;
-  font-size: 13px;
-  font-weight: 700;
-  word-break: break-all;
-}
-#${PANEL_ID} .lus-tip {
-  color: #5f7391;
-  line-height: 1.55;
-  margin-top: 6px;
-}
-#${PANEL_ID} .lus-summary-row,
-#${PANEL_ID} .lus-diagnosis-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 0;
-  border-bottom: 1px dashed #d9e4f2;
-}
-#${PANEL_ID} .lus-summary-row:last-child,
-#${PANEL_ID} .lus-diagnosis-row:last-child { border-bottom: none; }
-#${PANEL_ID} .lus-summary-key,
-#${PANEL_ID} .lus-diagnosis-key {
-  min-width: 88px;
-  color: #5a6f8d;
-}
-#${PANEL_ID} .lus-summary-val,
-#${PANEL_ID} .lus-diagnosis-val {
-  flex: 1;
-  text-align: right;
-  word-break: break-word;
-}
-#${PANEL_ID} .lus-summary-row.is-primary {
-  padding: 10px 0;
-}
-#${PANEL_ID} .lus-summary-row.is-primary .lus-summary-key {
-  color: #1e4f8a;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-row.is-primary .lus-summary-val {
-  color: #0f5fd0;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-row.is-status .lus-summary-val {
-  color: #24508a;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-row.is-alert .lus-summary-val {
-  color: #cf1322;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-row.is-action .lus-summary-val {
-  color: #1f7a45;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-#${PANEL_ID} .lus-summary-item {
-  border: 1px solid #d9e7f7;
-  border-radius: 12px;
-  background: #f8fbff;
-  padding: 10px;
-}
-#${PANEL_ID} .lus-summary-item .lus-summary-key {
-  min-width: 0;
-  color: #60758f;
-  font-size: 11px;
-  margin-bottom: 6px;
-}
-#${PANEL_ID} .lus-summary-item .lus-summary-val {
-  text-align: left;
-  font-size: 13px;
-  line-height: 1.5;
-}
-#${PANEL_ID} .lus-summary-item.is-primary {
-  background: linear-gradient(180deg, #f5faff, #eef5ff);
-  border-color: #cfe1fa;
-}
-#${PANEL_ID} .lus-summary-item.is-primary .lus-summary-val {
-  color: #0f5fd0;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-item.is-status {
-  background: linear-gradient(180deg, #f6fbff, #eef8ff);
-}
-#${PANEL_ID} .lus-summary-item.is-status .lus-summary-val {
-  color: #24508a;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-item.is-alert {
-  background: #fff7f7;
-  border-color: #ffd3cf;
-}
-#${PANEL_ID} .lus-summary-item.is-alert .lus-summary-val {
-  color: #cf1322;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-item.is-action {
-  background: #f6fff8;
-  border-color: #ccebd5;
-}
-#${PANEL_ID} .lus-summary-item.is-action .lus-summary-val {
-  color: #1f7a45;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-summary-item.is-wide {
-  grid-column: 1 / -1;
-}
-#${PANEL_ID} .lus-event {
-  border: 1px solid #dde8f5;
-  background: #f9fcff;
-  border-radius: 12px;
-  padding: 10px;
-  margin-bottom: 8px;
-}
-#${PANEL_ID} .lus-event-date { font-weight: 700; }
-#${PANEL_ID} .lus-event-loc {
-  color: #60738d;
-  margin: 3px 0;
-}
-#${PANEL_ID} .lus-event-kind {
-  display: inline-flex;
-  margin-bottom: 6px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: #eef5ff;
-  color: #24508a;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-event.is-key {
-  border-color: #c7defd;
-  background: linear-gradient(180deg, #f8fbff, #f2f8ff);
-}
-#${PANEL_ID} .lus-event.is-key .lus-event-kind {
-  background: #dbeafe;
-  color: #0f5fd0;
-}
-#${PANEL_ID} .lus-group-title {
-  margin: 4px 0 8px;
-  color: #24508a;
-  font-weight: 700;
-}
-#${PANEL_ID} .lus-group + .lus-group {
-  margin-top: 12px;
-}
-#${PANEL_ID} details.lus-raw {
-  margin-top: 6px;
-}
-#${PANEL_ID} details.lus-raw summary {
-  cursor: pointer;
-  color: #60738d;
-}
-#${PANEL_ID} .lus-raw-line {
-  margin-top: 6px;
-  color: #60738d;
-  line-height: 1.55;
-}
-#${PANEL_ID} .lus-loading { color: #1668dc; }
-#${PANEL_ID} .lus-error { color: #d4380d; }
-#${PANEL_ID} .lus-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  font-weight: 700;
-  font-size: 12px;
-}
-#${PANEL_ID} .lus-badge.ok {
-  background: #eef8f1;
-  color: #2f8f49;
-}
-#${PANEL_ID} .lus-badge.warn {
-  background: #fff7e8;
-  color: #d48806;
-}
-#${PANEL_ID} .lus-badge.danger {
-  background: #fff1f0;
-  color: #cf1322;
-}
-#${PANEL_ID} .lus-batch-item {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 0;
-  border-bottom: 1px dashed #d9e4f2;
-}
-#${PANEL_ID} .lus-batch-item:last-child { border-bottom: none; }
-#${PANEL_ID} .lus-batch-code { font-weight: 700; }
-#${PANEL_ID} .lus-batch-status {
-  max-width: 220px;
-  text-align: right;
-  color: #5f7391;
-}
-.lus-inline-track-btn {
-  margin-left: 6px;
-  padding: 2px 8px;
-  border: 1px solid #1677ff;
-  border-radius: 999px;
-  background: #eef5ff;
-  color: #0f5fd0;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-  line-height: 1.4;
-}
-.lus-inline-track-btn:hover {
-  background: #dbeafe;
-}
-.lus-row-btn {
-  margin-left: 6px;
-  padding: 2px 10px;
-  border: 1px solid #1677ff;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #1677ff, #0f5fd0);
-  color: #fff;
-  font-size: 12px;
-  cursor: pointer;
-}
+#lus-panel, #lus-search-bar, .lus-inline-track-btn {
+  --ink:#241f19; --paper:#faf7f0; --line:#c9c1b4; --muted:#60594f;
+  --orange:#ff823e; --rust:#98340f; --danger:#a32616; --ok:#266246;
+  box-sizing:border-box; font:14px/1.52 system-ui,sans-serif;
+  text-align:left; color:var(--ink); background:var(--paper); overflow-wrap:anywhere;
+}
+:is(#lus-panel,#lus-search-bar)[lang="en"] .lus-zh,
+:is(#lus-panel,#lus-search-bar)[lang="zh-CN"] .lus-en { display:none!important }
+:is(#lus-panel,#lus-search-bar) :is(button,input) {
+  font:inherit; color:inherit; padding:7px 12px; border:1px solid var(--line);
+  background:transparent; border-radius:3px; box-sizing:border-box; height:auto;
+}
+:is(#lus-panel,#lus-search-bar) button {cursor:pointer; white-space:nowrap}
+:is(#lus-panel,#lus-search-bar) :focus-visible, .lus-inline-track-btn:focus-visible {outline:2px solid var(--rust);outline-offset:2px}
+:is(#lus-panel,#lus-search-bar) button:hover, .lus-inline-track-btn:hover {border-color:var(--ink)}
+#lus-search-bar {display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:10px 0; padding:14px 18px; border-block:1px solid var(--line)}
+#lus-search-bar .lus-intro {flex:1 1 260px}
+#lus-search-bar .lus-title, #lus-panel .lus-header-title {font-size:18px; font-weight:750; letter-spacing:-.02em}
+#lus-search-bar .lus-tip, #lus-panel .lus-tip, #lus-panel .lus-header-subtitle {color:var(--muted); font-size:13px; margin-top:3px}
+#lus-search-bar .lus-controls {display:flex; flex:1 1 420px; gap:7px; flex-wrap:wrap}
+#lus-search-bar .lus-input {flex:1 1 220px; min-width:0; max-width:100%; background:#fff}
+#lus-search-bar .lus-input::placeholder {color:var(--muted)}
+#lus-search-bar .lus-btn {background:var(--orange); border-color:var(--ink); font-weight:bold}
+#lus-search-bar .lus-result {display:none; width:100%; border-top:1px dashed var(--line); padding-top:8px}
+#lus-search-bar .lus-result.visible {display:block}
+#lus-search-bar .lus-result-line, #lus-panel .lus-diagnosis-row {display:flex; gap:14px; justify-content:space-between}
+#lus-panel {position:fixed; z-index:2147483646; right:12px; top:6vh; width:min(456px,100vw - 24px); max-height:88vh; display:flex; flex-direction:column; border:1px solid var(--ink); box-shadow:0 7px 18px #241f191a}
+#lus-panel.lus-hidden {display:none}
+#lus-panel .lus-header {display:flex; align-items:flex-start; gap:8px; padding:16px; border-bottom:1px solid var(--ink); justify-content:space-between}
+#lus-panel .lus-close {font-size:22px; line-height:1; padding:6px}
+#lus-panel .lus-body {overflow:auto; overscroll-behavior:contain; padding:0 18px 16px}
+#lus-panel .lus-card {padding:14px 0}
+#lus-panel .lus-card + .lus-card {border-top:1px dashed var(--line)}
+#lus-panel .lus-label {font-size:16px; font-weight:bold; color:var(--rust); margin-bottom:6px}
+#lus-panel .lus-value, #lus-panel .lus-event-date {font:600 14px/1.6 ui-monospace,monospace}
+#lus-panel .lus-summary-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr)); column-gap:14px}
+#lus-panel .lus-summary-item {padding:7px 0; border-top:1px solid var(--line)}
+#lus-panel .is-wide {grid-column:1/-1}
+#lus-panel .lus-summary-key, #lus-panel .lus-diagnosis-key, #lus-panel .lus-event-loc, #lus-search-bar .lus-result-key {font-size:13px; color:var(--muted)}
+#lus-panel .is-action .lus-summary-val, #lus-panel .lus-group-title, #lus-panel .lus-badge {font-weight:bold}
+#lus-panel .lus-diagnosis-row {padding:4px 0}
+#lus-panel .lus-event {padding:9px 10px; border-left:2px solid var(--line)}
+#lus-panel .lus-event.is-key {border-color:var(--orange)}
+#lus-panel .lus-group-title {padding:6px 0}
+#lus-panel .lus-raw {font-size:13px; color:var(--muted)}
+#lus-panel summary {cursor:pointer; color:var(--rust)}
+#lus-panel .warn {color:var(--rust)}
+#lus-panel .ok {color:var(--ok)}
+#lus-panel .danger, #lus-panel .lus-error {color:var(--danger)}
+.lus-inline-track-btn {border:1px solid var(--line); padding:2px 6px; font-size:12px; border-radius:3px; cursor:pointer; margin-left:5px; color:var(--rust)}
 #track-helper-panel,
 .th-track-btn,
 #jyh-us-launcher,
@@ -471,31 +357,33 @@
     panel.innerHTML = `
       <div class="lus-header">
         <div>
-          <div class="lus-header-title">Temu 物流排查助手</div>
-          <div class="lus-header-subtitle">输入 PO、XM 或尾程物流单号后，自动互查并输出中文排查时间线。</div>
+          <div class="lus-header-title">${dual(`Temu 物流排查助手`, `Temu Logistics Investigator`)}</div>
+          <div class="lus-header-subtitle">${dual(`请以承运商原始记录为准。`, `Verify against carrier records.`)}</div>
         </div>
+        <button type="button" class="lus-language"></button>
         <button class="lus-close" type="button" title="关闭">×</button>
       </div>
       <div class="lus-body">
         <div class="lus-card">
-          <div class="lus-label">排查对象</div>
+          <div class="lus-label">${dual(`排查对象`, `Lookup`)}</div>
           <div class="lus-value" id="lus-order-code">-</div>
-          <div class="lus-tip" id="lus-source-tip">等待输入订单号...</div>
+          <div class="lus-tip" id="lus-source-tip">${dual(`等待输入订单号...`, `Enter an order number`)}</div>
         </div>
         <div class="lus-card">
-          <div class="lus-label">排查结论</div>
+          <div class="lus-label">${dual(`排查结论`, `Shipment summary`)}</div>
           <div id="lus-summary"></div>
         </div>
         <div class="lus-card">
-          <div class="lus-label">异常诊断</div>
+          <div class="lus-label">${dual(`异常诊断`, `Assessment`)}</div>
           <div id="lus-diagnosis"></div>
         </div>
         <div class="lus-card">
-          <div class="lus-label">时间线</div>
+          <div class="lus-label">${dual(`时间线`, `Timeline`)}</div>
           <div id="lus-events"></div>
         </div>
       </div>
     `;
+    bindLanguage(panel);
     panel.querySelector(".lus-close").addEventListener("click", () => {
       panel.classList.add("lus-hidden");
     });
@@ -509,16 +397,16 @@
 
   function setLoading(panel, orderCode, sourceLabel) {
     panel.querySelector("#lus-order-code").textContent = orderCode || "-";
-    panel.querySelector("#lus-source-tip").textContent = sourceLabel || "渠道识别中...";
-    panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">查询中...</div>`;
-    panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">正在执行店小秘定位、物流门户查询和异常判责...</div>`;
+    panel.querySelector("#lus-source-tip").innerHTML = dual(sourceLabel || "渠道识别中...");
+    panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">${dual(`查询中...`, `Looking up shipment…`)}</div>`;
+    panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">${dual(`正在执行店小秘定位、物流门户查询和异常判责...`, `Checking order and tracking records…`)}</div>`;
     panel.querySelector("#lus-events").innerHTML = "";
   }
 
   function setError(panel, message) {
-    panel.querySelector("#lus-summary").innerHTML = `<div class="lus-error">${escapeHtml(message)}</div>`;
-    panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-error">未能完成本次排查。</div>`;
-    panel.querySelector("#lus-events").innerHTML = `<div class="lus-error">暂无可展示轨迹。</div>`;
+    panel.querySelector("#lus-summary").innerHTML = `<div class="lus-error">${dual(message)}</div>`;
+    panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-error">${dual(`未能完成本次排查。`, `Lookup incomplete.`)}</div>`;
+    panel.querySelector("#lus-events").innerHTML = `<div class="lus-error">${dual(`暂无可展示轨迹。`, `No events available.`)}</div>`;
   }
 
   function normalizeErrorMessage(message) {
@@ -1122,8 +1010,8 @@
       .map(
         (row) => `
           <div class="lus-summary-row ${escapeHtml(row.rowClass || "")}">
-            <div class="lus-summary-key">${escapeHtml(row.label)}</div>
-            <div class="lus-summary-val">${escapeHtml(row.value || "-")}</div>
+            <div class="lus-summary-key">${dual(row.label)}</div>
+            <div class="lus-summary-val">${dual(row.value || "-", row.en || translate(row.value || "-"))}</div>
           </div>
         `
       )
@@ -1135,8 +1023,8 @@
       .map(
         (row) => `
           <div class="lus-summary-item ${escapeHtml(row.rowClass || "")} ${row.wide ? "is-wide" : ""}">
-            <div class="lus-summary-key">${escapeHtml(row.label)}</div>
-            <div class="lus-summary-val">${escapeHtml(row.value || "-")}</div>
+            <div class="lus-summary-key">${dual(row.label)}</div>
+            <div class="lus-summary-val">${dual(row.value || "-", row.en || translate(row.value || "-"))}</div>
           </div>
         `
       )
@@ -1779,24 +1667,24 @@
   function renderDiagnosis(container, report) {
     container.innerHTML = `
       <div class="lus-diagnosis-row">
-        <div class="lus-diagnosis-key">诊断级别</div>
-        <div class="lus-diagnosis-val"><span class="lus-badge ${escapeHtml(report.level)}">${escapeHtml(report.title)}</span></div>
+        <div class="lus-diagnosis-key">${dual(`诊断级别`, `Finding`)}</div>
+        <div class="lus-diagnosis-val"><span class="lus-badge ${escapeHtml(report.level)}">${dual(report.title)}</span></div>
       </div>
       <div class="lus-diagnosis-row">
-        <div class="lus-diagnosis-key">异常环节</div>
-        <div class="lus-diagnosis-val">${escapeHtml(report.stage)}</div>
+        <div class="lus-diagnosis-key">${dual(`异常环节`, `Stage`)}</div>
+        <div class="lus-diagnosis-val">${dual(report.stage)}</div>
       </div>
       <div class="lus-diagnosis-row">
-        <div class="lus-diagnosis-key">当前状态</div>
-        <div class="lus-diagnosis-val">${escapeHtml(report.status)}</div>
+        <div class="lus-diagnosis-key">${dual(`当前状态`, `Status`)}</div>
+        <div class="lus-diagnosis-val">${dual(report.status)}</div>
       </div>
-      <div class="lus-tip">${escapeHtml(report.reason)}</div>
+      <div class="lus-tip">${dual(report.reason)}</div>
     `;
   }
 
   function renderTimeline(container, timeline) {
     if (!Array.isArray(timeline) || !timeline.length) {
-      container.innerHTML = `<div class="lus-error">暂无可展示时间线。</div>`;
+      container.innerHTML = `<div class="lus-error">${dual(`暂无可展示时间线。`, `No events available.`)}</div>`;
       return;
     }
     const renderItems = (items) =>
@@ -1805,9 +1693,9 @@
           (item) => `
             <div class="lus-event ${isKeyTimelineEvent(item) ? "is-key" : ""}">
               <div class="lus-event-date">${escapeHtml(item.timeText || "-")}</div>
-              ${item.locationZh ? `<div class="lus-event-loc">${escapeHtml(item.locationZh)}</div>` : ""}
-              <div>${escapeHtml(item.textZh || item.stage || "-")}</div>
-              ${item.textRaw && item.textRaw !== item.textZh ? `<details class="lus-raw"><summary>查看原文</summary><div class="lus-raw-line">${escapeHtml(item.textRaw)}</div>${item.locationRaw ? `<div class="lus-raw-line">${escapeHtml(item.locationRaw)}</div>` : ""}</details>` : ""}
+              ${item.locationZh ? `<div class="lus-event-loc">${dual(item.locationZh, item.locationRaw || item.locationZh)}</div>` : ""}
+              <div>${dual(item.textZh || item.stage || "-", translate(item.textRaw || item.textZh || item.stage || "-"))}</div>
+              ${item.textRaw && item.textRaw !== item.textZh ? `<details class="lus-raw"><summary>${dual(`查看原文`, `Original`)}</summary><div class="lus-raw-line">${escapeHtml(item.textRaw)}</div>${item.locationRaw ? `<div class="lus-raw-line">${escapeHtml(item.locationRaw)}</div>` : ""}</details>` : ""}
             </div>
           `
         )
@@ -1817,14 +1705,16 @@
     const logisticsEvents = timeline.filter((item) => item.kind === "logistics");
 
     container.innerHTML = `
-      ${orderEvents.length ? `<div class="lus-group"><div class="lus-group-title">订单节点</div>${renderItems(orderEvents)}</div>` : ""}
-      ${logisticsEvents.length ? `<div class="lus-group"><div class="lus-group-title">物流节点</div>${renderItems(logisticsEvents)}</div>` : ""}
+      ${orderEvents.length ? `<div class="lus-group"><div class="lus-group-title">${dual(`订单节点`, `Order events`)}</div>${renderItems(orderEvents)}</div>` : ""}
+      ${logisticsEvents.length ? `<div class="lus-group"><div class="lus-group-title">${dual(`物流节点`, `Carrier scans`)}</div>${renderItems(logisticsEvents)}</div>` : ""}
     `;
   }
 
   function renderInvestigation(panel, report) {
-    panel.querySelector("#lus-order-code").textContent = report.orderCode || "-";
-    panel.querySelector("#lus-source-tip").textContent = `已选择入口：${report.portalLabel}`;
+    panel.querySelector("#lus-order-code").innerHTML = dual(report.orderCode || "-");
+    panel.querySelector("#lus-source-tip").innerHTML = dual(`已选择入口：${report.portalLabel}`, `Service: ${translate(report.portalLabel)}`);
+    const latest = getLatestEvent(report.events || []);
+    const carrierText = latest ? [latest.date, translate(latest.status)].filter(Boolean).join(" ") : "";
     const summaryRows = [
       { label: "订单号", value: report.orderCode },
       { label: "包裹号", value: report.packageCode || "-" },
@@ -1832,7 +1722,7 @@
       { label: "物流商内部单号", value: report.providerOrderCode || "-" },
       { label: "当前状态", value: report.status, wide: true },
       { label: "异常环节", value: report.stage },
-      { label: "物流门户结果", value: report.portalResultText, wide: true },
+      { label: "物流门户结果", value: report.portalResultText, en: carrierText, wide: true },
       { label: "国家/站点", value: report.countrySite },
       { label: "订单类型", value: report.orderType || "普通订单" },
       { label: "选择的查询入口", value: report.portalLabel },
@@ -1965,11 +1855,11 @@
     let index = pageIndex;
     let apiItem = null;
     if (isAllOrdersPage()) {
-      panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">正在当前页面搜索 ${escapeHtml(normalizedQuery)}...</div>`;
+      panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">${dual(`正在当前页面搜索 ${normalizedQuery}...`, `Searching this page for ${normalizedQuery}…`)}</div>`;
     } else {
-      panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">正在后台加载“全部订单”页，并复用当前登录态搜索 ${escapeHtml(normalizedQuery)}...</div>`;
-      panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">无需手动跳页，结果将直接回填到当前页面。</div>`;
-      panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">后台页加载约 15 秒，搜索约 15 秒；超时会明确提示，不会一直卡住。</div>`;
+      panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">${dual(`正在后台加载“全部订单”页，并复用当前登录态搜索 ${normalizedQuery}...`, `Searching All Orders for ${normalizedQuery} in your current session…`)}</div>`;
+      panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">${dual(`无需手动跳页，结果将直接回填到当前页面。`, `Results will appear here.`)}</div>`;
+      panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">${dual(`后台页加载约 15 秒，搜索约 15 秒；超时会明确提示，不会一直卡住。`, `Allow about 15 seconds each for loading and search.`)}</div>`;
     }
 
     try {
@@ -1995,9 +1885,9 @@
       ({ rootDoc, index } = await loadLookupDocument(normalizedQuery));
     } catch (error) {
       if (!isAllOrdersPage()) {
-        panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">后台搜索未成功，正在切换到“全部订单”页继续排查 ${escapeHtml(normalizedQuery)}...</div>`;
-        panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">将改用页面主搜索链路，避免隐藏页搜索失效。</div>`;
-        panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">跳转后请核对输入并点击排查。</div>`;
+        panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">${dual(`后台搜索未成功，正在切换到“全部订单”页继续排查 ${normalizedQuery}...`, `Search failed. Opening All Orders to check ${normalizedQuery}…`)}</div>`;
+        panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">${dual(`将改用页面主搜索链路，避免隐藏页搜索失效。`, `Retrying in the main search.`)}</div>`;
+        panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">${dual(`跳转后请核对输入并点击排查。`, `After navigation, check the number and run the lookup again.`)}</div>`;
         redirectToAllOrders(normalizedQuery);
         return;
       }
@@ -2009,9 +1899,9 @@
     const record = isOrderLookup ? findRecordByOrderCode(normalizedQuery, index) : index.get(normalizedQuery) || null;
     if (!record) {
       if (!isAllOrdersPage() && isOrderLookup) {
-        panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">后台未命中 ${escapeHtml(normalizedQuery)}，正在切换到“全部订单”页继续查找...</div>`;
-        panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">将改用页面主搜索链路再次确认 PO 与 XM 对应关系。</div>`;
-        panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">跳转后请核对输入并点击排查。</div>`;
+        panel.querySelector("#lus-summary").innerHTML = `<div class="lus-loading">${dual(`后台未命中 ${normalizedQuery}，正在切换到“全部订单”页继续查找...`, `No match for ${normalizedQuery}. Opening All Orders…`)}</div>`;
+        panel.querySelector("#lus-diagnosis").innerHTML = `<div class="lus-loading">${dual(`将改用页面主搜索链路再次确认 PO 与 XM 对应关系。`, `Checking PO and XM in the main search.`)}</div>`;
+        panel.querySelector("#lus-events").innerHTML = `<div class="lus-loading">${dual(`跳转后请核对输入并点击排查。`, `After navigation, check the number and run the lookup again.`)}</div>`;
         redirectToAllOrders(normalizedQuery);
         return;
       }
@@ -2240,9 +2130,8 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = "lus-inline-track-btn";
-      button.textContent = "查物流";
       button.dataset.lusQuery = query;
-      button.title = `查询 ${query} 的物流情况`;
+      localizeInline(button);
       button.addEventListener("click", async (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -2263,16 +2152,18 @@
     bar.id = BAR_ID;
     bar.innerHTML = `
       <div class="lus-intro">
-        <div class="lus-title">Temu 物流排查助手</div>
-        <div class="lus-tip">输入 PO、XM 或尾程物流单号，直接在店小秘页内完成互查、查物流和中文时间线排查。</div>
+        <div class="lus-title">${dual(`Temu 物流排查助手`, `Temu Logistics Investigator`)}</div>
+        <div class="lus-tip">${dual(`核对订单、包裹和尾程运单，查看物流时间线。`, `Match orders to parcels and check tracking events.`)}</div>
       </div>
       <div class="lus-controls">
         <input class="lus-input" id="lus-query-input" type="text" placeholder="输入 PO-... / XM... / 尾程物流单号" />
-        <button class="lus-btn" id="lus-query-btn" type="button">一键排查</button>
+        <button type="button" class="lus-language"></button>
+        <button class="lus-btn" id="lus-query-btn" type="button">${dual(`一键排查`, `Check`)}</button>
       </div>
-      <div class="lus-result" id="lus-search-result"></div>
+      <div class="lus-result" role="status" id="lus-search-result"></div>
     `;
 
+    bindLanguage(bar);
     const runLookup = async () => {
       const input = bar.querySelector("#lus-query-input");
       const resultEl = bar.querySelector("#lus-search-result");
@@ -2286,16 +2177,16 @@
       if (!isSearchableCode(query)) {
         resultEl.innerHTML = `
           <div class="lus-result-line">
-            <div class="lus-result-key">输入校验</div>
-            <div class="lus-result-val">请输入正确的 PO、XM 或尾程物流单号。</div>
+            <div class="lus-result-key">${dual(`输入校验`, `Invalid input`)}</div>
+            <div class="lus-result-val">${dual(`请输入正确的 PO、XM 或尾程物流单号。`, `Enter a valid PO, XM or tracking number.`)}</div>
           </div>
         `;
         return;
       }
       resultEl.innerHTML = `
         <div class="lus-result-line">
-          <div class="lus-result-key">排查任务</div>
-          <div class="lus-result-val">正在排查 ${escapeHtml(query)}</div>
+          <div class="lus-result-key">${dual(`排查任务`, `Lookup`)}</div>
+          <div class="lus-result-val">${dual(`正在排查 ${query}`, `Checking ${query}`)}</div>
         </div>
       `;
       await investigateQuery(query);

@@ -9,10 +9,10 @@ const dir = mkdtempSync(join(tmpdir(), "logistics-test-"));
 const raw = file => readFileSync(file, "utf8");
 const load = (file, globals) => vm.runInNewContext(raw(file), globals);
 const endpoint = "https://tracking.example.com/query";
-function ui(manifest, sendMessage) {
+function ui(manifest, sendMessage, locale = "zh-CN") {
   const source = raw("content.js").split("\n  suppressLegacyUi();")[0];
-  return vm.runInNewContext(source + '\nreturn {translateTrackStatus,classifyInvestigation, renderTimeline, inferSourceFromText, queryPortalBySource, buildTimeline, buildContextFromApiItem, renderDiagnosis};})();',
-    {chrome: {runtime: {getManifest: () => manifest, sendMessage}}});
+  return vm.runInNewContext(source + '\nreturn {english, dual, translate, translateTrackStatus,classifyInvestigation, renderTimeline, inferSourceFromText, queryPortalBySource, buildTimeline, buildContextFromApiItem, renderDiagnosis};})();',
+    {chrome: {i18n: {getUILanguage: () => locale}, runtime: {getManifest: () => manifest, sendMessage}}});
 }
 try {
   for (const file of ["configure.mjs","manifest.json","gateway.js","content.js","settings.js","settings.html","LICENSE"]) {
@@ -58,6 +58,14 @@ try {
   assert.equal(calls,0);
   allowed = true;
   const app = ui(manifest, msg => ask(msg.type, msg.code));
+  const en = ui(manifest, null, "en-US");
+  assert.equal(en.english, true);
+  assert.equal(app.english, false);
+  assert.equal(en.translate("尾程物流单号=TEST123 -> 订单号=TEST234"), "Last-mile number=TEST123 → Order ID=TEST234");
+  assert.equal(en.translate("unknown scan"), "unknown scan");
+  assert.equal(en.translate("请点击扩展图标授权自定义网关。"), "Open the extension menu to allow the custom gateway.");
+  assert.ok(!en.dual("<img>", "<script>").includes("<img"));
+  assert.ok(!en.dual("<img>", "<script>").includes("<script"));
   const result = await app.queryPortalBySource("us",[{value:"TEST123"}]);
   assert.equal(result.ok,true);
   const container = {};

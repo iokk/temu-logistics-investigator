@@ -1,15 +1,26 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><title>物流查询权限</title>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>物流查询权限 · Tracking permissions</title>
 <style>
-body{width:306px;margin:0;padding:18px;font:14px/1.65 system-ui;color:#102e48}
-a{color:#1954cd;text-decoration:none}h1{font-size:19px;margin:12px 0 0}
-p,small{color:#486074}label{display:block;padding:10px;background:#f1f6ff;margin:8px 0;border-radius:8px;overflow-wrap:anywhere}
-input{accent-color:#1954cd}footer{margin-top:15px;border-top:1px solid #dae4ed;padding-top:12px}
+:root{--ink:#241f19;--paper:#faf7f0;--rule:#c9c1b4;--muted:#60594f;--rust:#9c3711;--orange:#ff823e}
+body{width:316px;margin:0;padding:20px;font:14px/1.55 system-ui;color:var(--ink);background:var(--paper)}
+header{display:flex;justify-content:space-between;align-items:center}
+a{color:var(--rust);text-underline-offset:3px}header a{font-weight:700;text-decoration:none}
+button{background:transparent;border:1px solid var(--ink);border-radius:3px;padding:4px 10px;color:inherit;cursor:pointer}
+button:hover{background:var(--orange)}
+:focus-visible{outline:2px solid var(--rust);outline-offset:3px}
+h1{font-size:23px;line-height:1.2;margin:22px 0 0;letter-spacing:-.02em}
+p,small{color:var(--muted)}small{display:block;font-size:13px;margin-top:12px}
+label{display:flex;gap:8px;align-items:center;padding:12px 0;border-top:1px solid var(--rule);overflow-wrap:anywhere;cursor:pointer}
+label:last-child{border-bottom:1px solid var(--rule)}
+input{accent-color:var(--rust);width:17px;height:17px;flex:none}
+footer{margin-top:18px;border-top:1px dashed var(--rule);padding-top:14px}
 </style>
-<a href="https://nowdn.com/" target="_blank" rel="noopener">白子跨境</a>
-<h1>物流查询权限</h1>
-<p id="notice">未授权前不会向物流商发送单号。</p>
+<header><a id="home" target="_blank" rel="noopener noreferrer"></a><button id="language" type="button"></button></header>
+<h1></h1>
+<p id="notice"></p>
 <div id="providers"></div>
-<small>取消勾选可撤销授权。请只查询获准处理的订单。</small>
-<footer><a href="https://nowdn.com/logistics/" target="_blank" rel="noopener">安装说明与 HTTPS 接入指南 ↗</a></footer>
+<small></small>
+<footer><a id="guide" target="_blank" rel="noopener noreferrer"></a></footer>
 <script src="settings.js"></script></html>

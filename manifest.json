@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Temu物流排查助手",
-  "version": "1.3.0",
-  "description": "支持PO、XM、尾程号和物流商单号互查，输出中文分组时间线与排查结论。",
+  "name": "Temu Logistics Investigator · 物流排查助手",
+  "version": "1.4.0",
+  "description": "Match PO, XM and tracking numbers on Dianxiaomi. 在店小秘核对订单和运单，查看中英文排查结果。",
   "background": {
     "service_worker": "background.js"
   },
@@ -19,7 +19,7 @@
     }
   ],
   "action": {
-    "default_title": "Temu物流排查助手",
+    "default_title": "Temu Logistics Investigator · 物流排查助手",
     "default_popup": "settings.html"
   },
   "optional_host_permissions": [
